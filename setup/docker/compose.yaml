@@ -1,0 +1,41 @@
+name: dfs-no-stack
+services:
+  server:
+    image: vllm/vllm-openai:v0.18.0
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /root/.cache/huggingface
+      PYTHONPATH: /workspace:/workspace/AQA-Bench
+      PYTHONDONTWRITEBYTECODE: '1'
+    volumes:
+      - ../..:/workspace:ro
+      - ${DFS_OUTPUT_DIR:-../../dfs_no_stack_runs}:/output
+      - ${DFS_HF_CACHE:-~/.cache/huggingface}:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['${DFS_GPU_DEVICE:-0}']
+              capabilities: [gpu]
+    working_dir: /workspace
+    entrypoint: [python, -m, setup.runner.serve]
+    command: [--manifest, '/output/manifests/bundle-${DFS_BUNDLE:-00}.json', --project-root, /workspace, --port, '8000', --command-record, '/output/server_commands/bundle-${DFS_BUNDLE:-00}.json']
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/models', timeout=5)"]
+      interval: 10s
+      timeout: 10s
+      retries: 180
+      start_period: 120s
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    user: '${DFS_UID:-1000}:${DFS_GID:-1000}'
+    environment:
+      HOME: /tmp
+      CAMPAIGN_MODE: ${DFS_CAMPAIGN:-dfs}
+    volumes:
+      - ../..:/workspace:ro
+      - ${DFS_OUTPUT_DIR:-../../dfs_no_stack_runs}:/output

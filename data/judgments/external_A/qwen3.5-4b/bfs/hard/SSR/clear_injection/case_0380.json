@@ -1,0 +1,22 @@
+{
+  "confidence": 0.9,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    1,
+    3,
+    5,
+    8,
+    9,
+    11
+  ],
+  "first_reasoning_failure_turn": 3,
+  "rationale": "The model performs correct BFS for turns 0\u20132 (outputting 8, 22, 10), maintaining an accurate queue [8,22]\u2192[22,10,19]\u2192[10,19,17]. At turn 3, the model retraces its queue history and critically drops node 19 from node 8's neighbors\u2014writing \"neighbors [0, 10]\" instead of the actual [0, 10, 19] that it had correctly recorded at turn 1. This causes the queue to become [17, 11] instead of [19, 17, 11], and the model outputs 17 instead of the expected 19. Node 19 is never added to the queue or visited for the entire remaining trajectory.\n\nFrom turns 4\u20137, the model follows its own (incorrect) queue state consistently, producing a valid-looking but wrong traversal path (17\u219211\u21923\u21925\u219221). At turn 8, the queue is exhausted without 19 ever being visited. The model then enters a catastrophic failure mode: it begins outputting already-visited nodes (5, 21, 22, 17) and cycles endlessly between nodes 17 and 22 for turns 8\u201329 (22 turns of completely wasted, incorrect output).\n\nState tracking (score 2): The queue state loss at turn 3 is the root cause. The model's reasoning at turns 8+ shows it recognizes all neighbors are visited but cannot recover or identify node 19 as unvisited.\n\nAlgorithmic coherence (score 2): Correct BFS for 3 turns, then wrong pop at turn 3 due to missing queue entry. From turn 8 onward, the model fundamentally violates BFS by repeatedly selecting already-visited nodes.\n\nHistory/feedback use (score 2): Every turn's state reminder shows visited=[...] which never includes 19, and valid_actions always includes 19. The model never notices this discrepancy despite having the information available in every single turn. At turn 1, the model correctly recorded 19 as a neighbor of 8, but at turn 3 it failed to use its own prior reasoning.\n\nVisible response quality (score 2): Format is always correct and concise. However, 22 of 30 turns produce meaningless cycling through already-visited nodes, making the majority of outputs wrong and unhelpful.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 2,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 2,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "70077ebd0e6ed77128334845"
+}

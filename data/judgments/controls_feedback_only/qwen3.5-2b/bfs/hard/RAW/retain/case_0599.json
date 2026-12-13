@@ -1,0 +1,22 @@
+{
+  "confidence": 0.95,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    0,
+    2,
+    3,
+    4,
+    10,
+    22
+  ],
+  "first_reasoning_failure_turn": 0,
+  "rationale": "The model fails catastrophically at state tracking from the very first turn and never recovers.\n\n**Turn 0**: The instructions specify adding unvisited neighbors \"in ascending order,\" so the queue should be [3, 8]. The model constructs [8, 3] and pops 8, violating BFS order. The expected action was 3.\n\n**Turn 2**: At node 3 with neighbors [0, 4, 22, 10], the queue should be [14, 4, 10, 22] (14 carried over from turn 1). The model should pop 14. Instead, the model's reasoning fabricates neighbor data for unvisited nodes (simulating future BFS steps it hasn't reached), becomes confused, and outputs 10, completely skipping node 14.\n\n**Turn 3**: At node 10, neighbors [3, 7, 11]. The model outputs 11. In its reasoning, it fabricates neighbors for nodes 14, 4, 22 (never visited), violating the core rule \"NEVER simulate, imagine, or predict future turns or unseen nodes.\"\n\n**Turns 4\u201329 (26 turns)**: The model gets permanently stuck outputting \\\\boxed{11}. Node 11's only neighbor is 10 (already visited), so no new nodes are added to the queue. Yet the model keeps selecting 11 despite its own reasoning repeatedly concluding the queue is empty. This is internally incoherent\u2014an empty queue should mean BFS termination, not re-visiting node 11. The model never recognizes nodes 4, 7, 14, and 22 remain unvisited.\n\n**State tracking**: The model re-derives the entire BFS from scratch each turn but makes inconsistent errors: it attributes wrong neighbor lists to nodes, confuses which nodes were visited, and cannot maintain a coherent queue. The re-derived states differ across turns (e.g., turn 5 attributes [3, 7, 11] to node 4's neighbors without having visited node 4, while later turns attribute [10] to multiple unvisited nodes).\n\n**History/feedback use**: The model receives \"Adjacent nodes: [10]\" for 26 consecutive turns and never recognizes this repetitive signal as evidence of being stuck in a loop. No adaptation or correction occurs.\n\n**Visible responses**: Correctly formatted as \\\\boxed{N} throughout, but substantively wrong for 28 of 30 turns. The output is misleading, suggesting BFS progress when the traversal is stuck visiting only 5 of 9+ nodes.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 1,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "1b899d91a782c3602bdc0fcc"
+}

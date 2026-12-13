@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CAMPAIGN="${1:-${ROOT}/long_horizon_results/llm_judge/campaigns/retry_observation_paired_seed_20260915_n20}"
+AGY_BIN="${AGY_BIN:-agy}"
+cd "${ROOT}"
+
+if ! command -v "${AGY_BIN}" >/dev/null 2>&1; then
+  echo "AGY CLI is unavailable: ${AGY_BIN}" >&2
+  exit 6
+fi
+if [[ ! -f "${CAMPAIGN}/campaign.json" ]]; then
+  echo "Missing prepared judge campaign: ${CAMPAIGN}" >&2
+  exit 2
+fi
+exec 9>"${CAMPAIGN}/runner.lock"
+if ! flock -n 9; then
+  echo "Another judge runner is active for this campaign." >&2
+  exit 3
+fi
+./setup/judge validate "${CAMPAIGN}"
+export PYTHONUNBUFFERED=1
+
+run_pass() {
+  while true; do
+    set +e
+    ./setup/judge run "${CAMPAIGN}" \
+      --model claude-opus-4-6-thinking --agy "${AGY_BIN}" \
+      --timeout 15m --workers 3 --timeout-retries 3 --retry-delay 5 "$@"
+    status=$?
+    set -e
+    if [[ ${status} -eq 0 ]]; then
+      return 0
+    fi
+    if [[ ${status} -ne 75 ]]; then
+      return "${status}"
+    fi
+    echo "AGY unavailable or quota exhausted; retrying in 30 minutes. Completed judgments are saved."
+    sleep 1800
+  done
+}
+
+echo "Resuming 1,280 primary judgments."
+run_pass
+./setup/judge validate "${CAMPAIGN}"
+echo "Resuming 128 deterministic repeats."
+run_pass --repeat-pass --repeat-fraction 0.10 --repeat-seed 20260921
+./setup/judge validate "${CAMPAIGN}"
+./setup/judge extract "${CAMPAIGN}"
+./setup/judge status "${CAMPAIGN}"

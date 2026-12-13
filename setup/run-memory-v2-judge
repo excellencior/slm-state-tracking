@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RESULTS_ROOT="${1:-${JUDGE_RESULTS_ROOT:-${PROJECT_ROOT}/latest_run/memory_responsibility_h100}}"
+CAMPAIGN_DIR="${2:-${JUDGE_CAMPAIGN_DIR:-${PROJECT_ROOT}/long_horizon_results/llm_judge/campaigns/memory_v2_paired_seed_20260915_n20}}"
+JUDGE_MODEL="${JUDGE_MODEL:-claude-opus-4-6-thinking}"
+JUDGE_DESIGN="${JUDGE_DESIGN:-memory_responsibility_v2}"
+AGY_BIN="${AGY_BIN:-agy}"
+JUDGE_TIMEOUT="${JUDGE_TIMEOUT:-15m}"
+JUDGE_TIMEOUT_RETRIES="${JUDGE_TIMEOUT_RETRIES:-3}"
+JUDGE_RETRY_DELAY="${JUDGE_RETRY_DELAY:-5}"
+JUDGE_WORKERS="${JUDGE_WORKERS:-3}"
+QUOTA_CHECK_INTERVAL="${QUOTA_CHECK_INTERVAL:-1800}"
+
+run_judge_until_complete() {
+  while true; do
+    set +e
+    ./setup/judge run "$@"
+    local status=$?
+    set -e
+    if [[ ${status} -eq 0 ]]; then
+      return 0
+    fi
+    if [[ ${status} -ne 75 ]]; then
+      return "${status}"
+    fi
+    echo "Judge access is temporarily unavailable (quota or connection). Checking again in $((QUOTA_CHECK_INTERVAL / 60)) minutes; completed judgments remain saved."
+    sleep "${QUOTA_CHECK_INTERVAL}"
+  done
+}
+
+if [[ ! -d "${RESULTS_ROOT}" ]]; then
+  echo "Memory-responsibility results directory does not exist: ${RESULTS_ROOT}" >&2
+  echo "Usage: $0 [RESULTS_ROOT] [CAMPAIGN_DIR]" >&2
+  exit 2
+fi
+
+RESULTS_ROOT="$(realpath "${RESULTS_ROOT}")"
+CAMPAIGN_DIR="$(realpath -m "${CAMPAIGN_DIR}")"
+MANIFEST="${CAMPAIGN_DIR}/sampling_manifest.json"
+mkdir -p "${CAMPAIGN_DIR}"
+
+exec 9>"${CAMPAIGN_DIR}/runner.lock"
+if ! flock -n 9; then
+  echo "Another judge runner already holds ${CAMPAIGN_DIR}/runner.lock" >&2
+  exit 3
+fi
+
+cd "${PROJECT_ROOT}"
+export PYTHONUNBUFFERED=1
+
+if [[ ! -f "${MANIFEST}" ]]; then
+  echo "Stage 1/5: selecting the frozen paired sample."
+  ./setup/judge sample \
+    --design "${JUDGE_DESIGN}" \
+    --seed 20260915 \
+    --sample-size 20 \
+    --reserve-size 20 \
+    --results-root "${RESULTS_ROOT}" \
+    --campaign-dir "${CAMPAIGN_DIR}"
+else
+  echo "Stage 1/5: reusing sampling manifest: ${MANIFEST}"
+fi
+
+if [[ ! -f "${CAMPAIGN_DIR}/campaign.json" ]]; then
+  echo "Stage 2/5: preparing blinded judge packages."
+  ./setup/judge prepare "${MANIFEST}" \
+    --results-root "${RESULTS_ROOT}" \
+    --campaign-dir "${CAMPAIGN_DIR}"
+else
+  echo "Stage 2/5: reusing prepared campaign: ${CAMPAIGN_DIR}/campaign.json"
+fi
+
+echo "Stage 3/5: validating packages."
+./setup/judge validate "${CAMPAIGN_DIR}"
+
+echo "Stage 4/5: resuming primary judgments; completed attempt_001 files will be skipped."
+run_judge_until_complete "${CAMPAIGN_DIR}" \
+  --model "${JUDGE_MODEL}" \
+  --agy "${AGY_BIN}" \
+  --timeout "${JUDGE_TIMEOUT}" \
+  --workers "${JUDGE_WORKERS}" \
+  --timeout-retries "${JUDGE_TIMEOUT_RETRIES}" \
+  --retry-delay "${JUDGE_RETRY_DELAY}"
+
+./setup/judge validate "${CAMPAIGN_DIR}"
+./setup/judge status "${CAMPAIGN_DIR}"
+
+echo "Stage 5/5: resuming the deterministic 10% repeat pass; completed attempt_002 files will be skipped."
+run_judge_until_complete "${CAMPAIGN_DIR}" \
+  --model "${JUDGE_MODEL}" \
+  --agy "${AGY_BIN}" \
+  --timeout "${JUDGE_TIMEOUT}" \
+  --workers "${JUDGE_WORKERS}" \
+  --timeout-retries "${JUDGE_TIMEOUT_RETRIES}" \
+  --retry-delay "${JUDGE_RETRY_DELAY}" \
+  --repeat-pass \
+  --repeat-fraction 0.10 \
+  --repeat-seed 20260921
+
+./setup/judge validate "${CAMPAIGN_DIR}"
+./setup/judge extract "${CAMPAIGN_DIR}"
+./setup/judge status "${CAMPAIGN_DIR}"

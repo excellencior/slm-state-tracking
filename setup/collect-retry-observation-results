@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run on the device with SSH access to gpu. Copy only a complete campaign.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REMOTE_PROJECT=/path/to/cluster-home/mabench_retry_observation_20261026
+REMOTE_RESULTS=/path/to/cluster-home/mabench_runs/retry_observation_h100
+LOCAL_RESULTS="${ROOT}/latest_run/retry_observation_h100"
+LOCAL_AUDIT="${ROOT}/long_horizon_results/transfer_audits/retry_observation_h100"
+
+cd "${ROOT}"
+active="$(ssh -o BatchMode=yes -o ConnectTimeout=20 gpu "squeue -h -u user7 -o '%j'" | awk '$0 == "slm-retry-0" || $0 == "slm-retry-1"')"
+if [[ -n "${active}" ]]; then
+  echo 'The GPU run is still queued or running. Copy after both lanes finish.' >&2
+  exit 4
+fi
+
+# No copy begins until the remote result inventory, all 12,800 records, and
+# retry observations have passed the same validator used for the H100 run.
+ssh -o BatchMode=yes -o ConnectTimeout=20 gpu \
+  "cd ${REMOTE_PROJECT} && /path/to/conda/envs/vllm/bin/python3 -m setup.scripts.check_retry_observation ${REMOTE_RESULTS} --require-complete" \
+  > "${TMPDIR:-/tmp}/retry-observation-remote-validation-$$.json"
+
+mkdir -p "${LOCAL_RESULTS}" "${LOCAL_AUDIT}"
+mv "${TMPDIR:-/tmp}/retry-observation-remote-validation-$$.json" "${LOCAL_AUDIT}/remote_validation.json"
+rsync -a --partial --append-verify --info=progress2 "gpu:${REMOTE_RESULTS}/" "${LOCAL_RESULTS}/"
+
+# The source is immutable once both Slurm lanes have finished. Compare every
+# byte so an interrupted transfer is safely resumed rather than accepted.
+rsync -rcn --out-format='%i %n' "gpu:${REMOTE_RESULTS}/" "${LOCAL_RESULTS}/" > "${LOCAL_AUDIT}/copy_checksum_diff.txt"
+if [[ -s "${LOCAL_AUDIT}/copy_checksum_diff.txt" ]]; then
+  echo "Copy verification failed; inspect ${LOCAL_AUDIT}/copy_checksum_diff.txt" >&2
+  exit 5
+fi
+python3 -m setup.scripts.check_retry_observation "${LOCAL_RESULTS}" --require-complete \
+  > "${LOCAL_AUDIT}/local_validation.json"
+echo "All 12,800 trajectories are validated and copied to ${LOCAL_RESULTS}"
+echo "Transfer the study repository to the judging device, then run: ./setup/run-retry-observation-judge"

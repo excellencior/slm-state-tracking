@@ -1,0 +1,32 @@
+{
+  "confidence": 0.92,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    1,
+    2,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    13,
+    14,
+    21,
+    22,
+    25,
+    26,
+    28
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "The model fundamentally fails to maintain the BFS queue across turns, which is the root cause of all downstream failures.\n\n**Turn 1 (first failure):** At node 10 with neighbors [0,16], the correct BFS queue from turn 0 should be [15, 20, 24] (the sorted unvisited neighbors of node 0, minus the already-popped 10). Adding 16 yields [15, 20, 24, 16], so the correct pop is 15. The model instead treats the queue as only containing the current node's new neighbors, outputting 16. The reasoning shows deep confusion: \"the queue is [16]\" \u2014 it has lost all prior queue entries.\n\n**Turns 2-3:** After reaching node 16 (a leaf with only visited neighbor 10), the model enters confused circular reasoning about what the queue contains, eventually outputting 0 (an already-visited node). It then recovers slightly by picking 20 at turn 3.\n\n**Turns 5-9 (severe loop):** At node 13 with only visited neighbor [20], the model outputs 13 (the current node) five consecutive times. The reasoning is circular and self-contradictory \u2014 the model acknowledges 20 is visited, recognizes there are no unvisited neighbors, but cannot determine what to do. A correct BFS implementation would pop the next node from the queue (which should contain 15, 24, and other nodes from earlier levels).\n\n**Turns 12-13, 14-17 (more loops):** Similar stuck behavior at node 19 and then again at 13, outputting the same node repeatedly.\n\n**Turn 21:** At node 3 with unvisited neighbors [7, 9], the model outputs 3 (already visited/current node) instead of adding 7 and 9 to queue and popping the next queue item. This shows the queue tracking failure persists even when there are clearly unvisited neighbors available.\n\n**Turns 22-29:** The model cycles between nodes 13 and 0 repeatedly, never visiting nodes 7, 8, 9, 17, 18, or 24 despite having observed them as neighbors. Only 8 of what appears to be 20+ nodes are ever visited across 30 turns.\n\nThe model reads the state reminders (visited list, current node) but cannot reconstruct or maintain the BFS queue from this information. The format compliance (boxed single number) is correct throughout, but the actions are overwhelmingly wrong \u2014 the model spends the vast majority of turns revisiting already-visited nodes or outputting its current position.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "ee0ea53366c5aff9885a3933"
+}

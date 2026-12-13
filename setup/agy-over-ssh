@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Run the study's AGY CLI on the old laptop while keeping study data local."""
+
+import hashlib
+import os
+from pathlib import Path
+import shlex
+import sys
+
+
+REMOTE = os.environ.get("AGY_REMOTE", "user@judge-host")
+REMOTE_AGY = os.environ.get("AGY_REMOTE_BIN", ".local/bin/agy")  # relative to the remote home
+REMOTE_SCHEMA = os.environ.get("AGY_REMOTE_SCHEMA", ".cache/study-agy-bridge/llm_judge.schema.json")
+KEY = os.path.expanduser(os.environ.get("AGY_SSH_KEY", "~/.ssh/study_agy_remote"))
+EXPECTED_SCHEMA_SHA256 = "445f95e12f216173dcf9a7d72080754b78ca5d027a11e2da49509da64523e973"
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    if "--json-schema" in args:
+        index = args.index("--json-schema") + 1
+        if index >= len(args):
+            raise SystemExit("--json-schema requires a path")
+        local_schema = Path(args[index])
+        if hashlib.sha256(local_schema.read_bytes()).hexdigest() != EXPECTED_SCHEMA_SHA256:
+            raise SystemExit("Judge output schema differs from the frozen schema")
+        args[index] = REMOTE_SCHEMA
+
+    schema_check = (
+        f"test \"$(sha256sum {shlex.quote(REMOTE_SCHEMA)} | cut -d' ' -f1)\" "
+        f"= {EXPECTED_SCHEMA_SHA256} && exec "
+    )
+    remote_command = schema_check + shlex.join([REMOTE_AGY, *args])
+    ssh_command = [
+        "ssh", "-T", "-o", "BatchMode=yes", "-o", "IdentityAgent=none",
+        "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=15",
+        "-o", "ServerAliveInterval=30", "-i", KEY, REMOTE, remote_command,
+    ]
+    os.execvp("ssh", ssh_command)
+
+
+if __name__ == "__main__":
+    main()

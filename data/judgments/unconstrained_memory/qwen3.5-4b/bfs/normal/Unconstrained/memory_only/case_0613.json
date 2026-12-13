@@ -1,0 +1,23 @@
+{
+  "confidence": 0.82,
+  "dominant_failure": "mixed",
+  "evidence_turns": [
+    0,
+    3,
+    7,
+    11,
+    14,
+    17,
+    20
+  ],
+  "first_reasoning_failure_turn": 7,
+  "rationale": "This trajectory exhibits three interacting failure modes\u2014persistent output formatting errors, progressive state corruption, and eventual algorithmic deviation\u2014that compound across turns.\n\n**Format failures (turns 0, 2, 5, 8, 10, 12, 15, 17\u201320):** The model wraps its JSON response in markdown code fences on roughly half the turns, triggering \"format_failure\" rejection. Despite receiving this feedback 11 times, it never consistently learns to emit bare JSON. Each format failure prevents memory from being saved, forcing the model to re-derive state from stale memory on retry turns.\n\n**State tracking degradation (turns 7, 9, 11):** At turn 7, the model saves visited:[0,3,13,14] after moving to node 2 but omits node 2 from visited\u2014the first persistent state-tracking error. At turn 9, it again fails to include nodes 2 and 10 in visited. The catastrophic failure occurs at turn 11, where the model completely rewrites its visited list from [0,3,13,14] to [0,1,10], losing all record of nodes 2, 3, 13, and 14. The visited list never recovers: by turn 20 it reads [0,1,10,11,13], missing nodes 2, 3, 7, and 14 from the true visited set [0,1,2,3,7,10,11,13,14].\n\n**Algorithmic deviation (turns 11, 14):** With its corrupted visited list, the model revisits node 10 at turn 11 (already visited at turn 7) and revisits node 13 at turn 14 (visited at turn 3). These are clear BFS violations. Before the deviation (turns 0\u20139), all selected actions matched the canonical BFS order (3\u219213\u219214\u21922\u219210\u21921).\n\n**History/feedback use:** The model never learns from repeated format failures. When stale memory is served after a format failure, the model sometimes re-derives the correct action but sometimes introduces catastrophic errors (turn 11's state corruption). Reasoning traces show extensive but often contradictory deliberation.\n\n**Turns 17\u201320:** The model gets permanently stuck at node 7, correctly identifying node 8 as next but repeatedly wrapping output in code fences, causing 4 consecutive format failures with no successful action. The trajectory ends without escape from this loop.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 2,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 2,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "cb373e537ca23e064ec5be7e"
+}

@@ -1,0 +1,25 @@
+{
+  "confidence": 0.92,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    1,
+    2,
+    9,
+    10,
+    11,
+    12,
+    13,
+    18,
+    19
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "The model fundamentally fails to maintain the BFS queue across turns, which is the single most critical piece of state for BFS execution.\n\n**Turn 0** is correct: the model discovers neighbors {1, 4}, forms queue [1, 4], pops 1.\n\n**Turn 1** is the first failure: the model should have queue [4] (carried over) plus newly discovered 7, giving [4, 7], and should pop 4. Instead, the model reasons \"the queue becomes [7]\"\u2014completely losing node 4. It outputs 7, performing DFS-like depth-first exploration. Node 4 is never visited across all 20 turns despite being discovered at turn 0. Similarly, node 10 (discovered turn 2) is never visited.\n\n**Turns 2\u20138**: The model consistently treats only the current node's unvisited neighbors as the entire queue, always visiting the most recently discovered node\u2014effectively doing DFS rather than BFS. The queue is reconstructed from scratch each turn with no carry-over.\n\n**Turn 9**: The model reaches node 14 (a leaf; only neighbor 6 is already visited). With a proper queue, nodes 4, 10, and 12 would be waiting. Instead, the model is stuck\u2014its reasoning agonizes for hundreds of words before outputting 6 (already visited), entering a pathological loop.\n\n**Turns 10\u201312**: The model is trapped at node 6, repeatedly outputting 6. The reasoning at each turn correctly identifies that both neighbors (3, 14) are visited, yet it outputs 6 anyway because it cannot determine what else to do. The queue (which should contain 4, 10, 12) is entirely lost.\n\n**Turn 13**: The model incorrectly reasons that 14 is NOT in the visited list (it is: [0,1,2,3,5,6,7,8,9,14]), constituting a direct misread of the provided state. It outputs 14.\n\n**Turns 14\u201315**: Continues bouncing between 6 and already-visited nodes (outputs 6, then 3).\n\n**Turns 16\u201317**: At node 3, outputs 9 (revisiting); at node 9, correctly identifies 12 as unvisited and outputs 12.\n\n**Turns 18\u201319**: At node 12 (leaf, neighbor 9 visited), outputs 9 (revisit); at node 9 (all neighbors visited), outputs 9 (self-loop). The model never finds nodes 4 or 10.\n\nThe model reads the provided visited-set STATE correctly in most turns (exception: turn 13 misread), earning partial credit on history use. Visible responses are well-formatted and concise. But the complete absence of queue tracking makes the BFS execution fundamentally broken from turn 1 onward, with half the trajectory (turns 9\u201319) spent in degenerate loops revisiting already-visited nodes.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "3dff93daa20627e7d5b06b9f"
+}

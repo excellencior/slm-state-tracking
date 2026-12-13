@@ -1,0 +1,28 @@
+{
+  "confidence": 0.95,
+  "dominant_failure": "mixed",
+  "evidence_turns": [
+    1,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    17,
+    18,
+    20,
+    21
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "This trajectory is catastrophically broken across all dimensions.\n\n**State tracking (1):** The model's visited list is persistently wrong. Node 9 is never added to visited despite being visited starting at turn 7. Nodes 16, 20, 15 are also visited by the environment but never appear in the model's visited list, which remains frozen at [0, 13, 4, 2, 6] for essentially the entire trajectory. The frontier is also corrupted: at turn 4, the model incorrectly adds 6 to the frontier (frontier becomes [9, 16, 24, 6]) even though 6 was already visited and was incorrectly placed there. This corrupted frontier with node 6 (already visited) persists throughout the rest of the trajectory.\n\n**Algorithmic reasoning (1):** At turn 1, the model outputs next_node=13 when it is already at node 13, wasting a turn revisiting the current node. This initial deviation cascades. At turn 4, instead of correctly popping 9 from the front of [9, 16, 24], the model jumps to 6 (which was incorrectly appended to the queue). From turns 5-6, the model gets stuck outputting 6 repeatedly (already-visited current node). From turns 7-16, it gets stuck in an infinite loop outputting 9 repeatedly (approximately 10 turns) because 9 is at the front of a corrupted frontier [9, 16, 24, 6] that never gets updated. The model recognizes this is nonsensical in its reasoning but cannot escape the loop. At turn 17 it finally outputs 16, but the BFS order is thoroughly destroyed.\n\n**History/feedback use (1):** The model receives the same observation (\"Current node: 9. Previous action: 9; outcome: valid_move. Adjacent nodes: [4]\") for many consecutive turns (turns 8-16) and never repairs its state. It recognizes in its reasoning traces that outputting 9 while at 9 \"doesn't make sense\" but keeps doing it anyway. It never updates the visited list to include 9, never removes 9 from the frontier, and never cleans up the corrupted frontier entries. The environment feedback showing it's stuck at node 9 is completely ignored turn after turn.\n\n**Visible response quality (1):** The visible JSON responses are syntactically correct but semantically wrong on almost every turn. The visited list in the output is perpetually stale. The frontier is corrupted and never cleaned. The model outputs the same erroneous action (node 9) for approximately 10 consecutive turns, making no progress. The responses are misleading because they present a memory state that doesn't match reality.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 1,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 1
+  },
+  "trajectory_id": "93ef1f7c7521eda915e8d81e"
+}

@@ -1,0 +1,80 @@
+# AQA-Bench: Dockerized vLLM Server-Client Architecture
+#
+# Usage:
+#   cp .env.example .env   # configure model, tasks, etc.
+#   docker compose up      # start server → wait for health → run client
+#
+# To run only the server (for local testing):
+#   docker compose up vllm-server
+#
+# To override model on the fly:
+#   MODEL_PATH=qwen3.5-0.8b AQA_MODEL_CONFIG=qwen35_08b docker compose up
+
+networks:
+  aqa-net:
+    driver: bridge
+
+services:
+  # ── vLLM Inference Server ──────────────────────────────────────
+  vllm-server:
+    image: vllm/vllm-openai:v0.18.0
+    container_name: aqa-vllm-server
+    ipc: host
+    networks: [aqa-net]
+    ports:
+      - "${SERVER_PORT:-8000}:8000"
+    environment:
+      - HF_HUB_OFFLINE=1
+      - VLLM_LOGGING_LEVEL=INFO
+    volumes:
+      - ${MODEL_DIR:-../models}:/models:ro
+      - ${HF_CACHE_DIR}:${HF_CACHE_DIR}:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    entrypoint: ["vllm", "serve"]
+    command: >
+      /models/${MODEL_PATH}
+      --host 0.0.0.0
+      --port 8000
+      --reasoning-parser ${REASONING_PARSER:-qwen3}
+      --gpu-memory-utilization ${GPU_MEM_UTIL:-0.90}
+      --max-model-len ${MAX_MODEL_LEN:-32768}
+      ${EXTRA_VLLM_FLAGS:-}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v1/models || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 120s
+
+  # ── AQA-Bench Client ──────────────────────────────────────────
+  aqa-client:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.client
+    image: aqa-bench/client:latest
+    container_name: aqa-client
+    user: "${UID:-1000}:${GID:-1000}"
+    networks: [aqa-net]
+    environment:
+      - MODEL_PATH=${MODEL_PATH}
+    volumes:
+      - ../results:/app/results
+      - ../datasets:/app/datasets:ro
+    depends_on:
+      vllm-server:
+        condition: service_healthy
+    command: >
+      --model ${AQA_MODEL_CONFIG:-qwen35_4b}
+      --tasks ${AQA_TASKS:-bfs dfs binary_search}
+      --difficulty ${AQA_DIFFICULTY:-normal}
+      -n ${AQA_INSTANCES:-300}
+      --api_base ${SERVER_ADDR:-http://vllm-server:8000/v1}
+      --resume
+      --save_period 1
+      ${AQA_EXTRA_FLAGS:-}

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# One-command RTX 5090 server/client DFS campaign; no Slurm required.
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+export DFS_OUTPUT_DIR="${DFS_OUTPUT_DIR:-${ROOT}/dfs_no_stack_runs}"
+export DFS_HF_CACHE="${DFS_HF_CACHE:-${HOME}/.cache/huggingface}"
+export DFS_UID="$(id -u)" DFS_GID="$(id -g)"
+mkdir -p "${DFS_OUTPUT_DIR}" "${DFS_HF_CACHE}"
+COMPOSE=(docker compose -f "${ROOT}/setup/docker/compose.yaml")
+if [[ "${1:-}" != "" && "${1:-}" != "--plan" ]]; then
+  echo 'Usage: ./setup/run-dfs [--plan]' >&2
+  exit 2
+fi
+"${COMPOSE[@]}" build client
+"${COMPOSE[@]}" run --rm -T --no-deps client --plan > "${DFS_OUTPUT_DIR}/plan.txt"
+cat "${DFS_OUTPUT_DIR}/plan.txt"
+if [[ "${1:-}" == "--plan" ]]; then exit 0; fi
+SERVER_ACTIVE=0
+cleanup() {
+  if [[ "${SERVER_ACTIVE}" == 1 ]]; then
+    "${COMPOSE[@]}" logs --no-color server >> "${DFS_OUTPUT_DIR}/server-${DFS_BUNDLE:-unknown}.log" 2>&1 || true
+  fi
+  "${COMPOSE[@]}" down --timeout 120 || true
+  SERVER_ACTIVE=0
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+"${COMPOSE[@]}" pull server
+# Verify real CUDA operation, not just driver visibility, before downloading models.
+"${COMPOSE[@]}" run --rm -T --no-deps --entrypoint python server -c \
+  'import torch; assert torch.cuda.is_available(); x=torch.ones(16,device="cuda"); torch.cuda.synchronize(); print(torch.cuda.get_device_name(), torch.cuda.get_device_properties(0).total_memory, x.sum().item())' \
+  | tee "${DFS_OUTPUT_DIR}/gpu-preflight.txt"
+while read -r -u 3 DFS_BUNDLE model; do
+  export DFS_BUNDLE
+  echo "Starting ${DFS_CAMPAIGN:-dfs} campaign: ${model}"
+  SERVER_ACTIVE=1
+  "${COMPOSE[@]}" up -d --wait --wait-timeout 7200 server
+  "${COMPOSE[@]}" run --rm -T --no-deps client --model "${model}" \
+    2>&1 | tee -a "${DFS_OUTPUT_DIR}/client-${model}.log"
+  cleanup
+done 3< "${DFS_OUTPUT_DIR}/plan.txt"
+echo "Campaign complete: ${DFS_OUTPUT_DIR}"

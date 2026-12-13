@@ -1,0 +1,24 @@
+{
+  "confidence": 0.95,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    1,
+    2,
+    5,
+    6,
+    9,
+    12,
+    27,
+    29
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "The model catastrophically fails at BFS due to a fundamental state-tracking design flaw: its memory only ever stores {\"next_node\": X}, never maintaining a BFS queue or visited set.\n\nAt turn 1, the model correctly reasons that neighbors 1 and 14 of node 20 should be enqueued, but stores only {\"next_node\": 1}, permanently losing node 14. At turn 2, this causes the first incorrect action: the model visits node 3 (just-discovered neighbor of node 1) instead of node 14 (which should be at the front of the BFS queue). This is a DFS-like choice, not BFS.\n\nFrom turn 5 onward, the trajectory degenerates into an infinite loop. At node 4 (whose only neighbor, 5, is already visited), the model has no queue state to fall back on to navigate to unvisited nodes (14, 11, 15). It repeatedly selects node 5 for turns 5-11, briefly tries node 3 at turn 12, returns to 5 at turn 13, oscillates to 4 at turns 15-18, back to 5 at turns 19-26\u2014approximately 22 wasted turns bouncing between two already-visited nodes. The reasoning traces during this period correctly identify the problem (all neighbors visited, no unvisited nodes available) but the model cannot resolve it because it has no record of the BFS frontier.\n\nThe model eventually breaks out at turn 27 (choosing 3), reaches 15 at turn 28 (the first genuinely new node since turn 4), but at turn 29 selects node 4\u2014which is not even adjacent to node 15 (neighbors are 3, 21, 17)\u2014ignoring the two unvisited neighbors 17 and 21.\n\nHistory use is essentially absent: the model receives identical observations for 20+ consecutive turns without leveraging the pattern to recognize it is stuck. The conversation history contains all the information needed to reconstruct visited nodes and the frontier, but the model never attempts this. Response quality is marginally better (consistent valid JSON format) but the repeated identical incorrect outputs for ~20 turns are severely problematic. Only 7 of 30+ nodes in the tree were ever visited.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 1,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "00a4d6b6ad6ca0a9cb10f780"
+}

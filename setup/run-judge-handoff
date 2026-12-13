@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CAMPAIGNS="${PROJECT_ROOT}/long_horizon_results/llm_judge/campaigns"
+CURRENT="${CAMPAIGNS}/combined_followup_paired_seed_20260915_n20"
+LATEST="${CAMPAIGNS}/memory_v2_paired_seed_20260915_n20"
+EXTRACTION="${PROJECT_ROOT}/long_horizon_results/llm_judge/analysis/combined_followup_paired_seed_20260915_n20/extraction_manifest.json"
+
+cd "${PROJECT_ROOT}"
+exec 8>"${CAMPAIGNS}/current-to-memory-v2.lock"
+if ! flock -n 8; then
+  echo "Another current-to-memory-v2 handoff is already running." >&2
+  exit 3
+fi
+
+echo "Waiting for the combined follow-up runner to finish."
+while [[ ! -f "${EXTRACTION}" ]]; do
+  if ! flock -w 60 "${CURRENT}/runner.lock" true; then
+    continue
+  fi
+  # The prior runner released its lock without extracting. Resume it from its
+  # saved judgments; its own lock prevents overlap if another runner starts.
+  echo "Combined follow-up runner stopped before extraction; resuming it."
+  set +e
+  ./setup/run-combined-followup-judge
+  status=$?
+  set -e
+  if [[ ${status} -eq 3 ]]; then
+    continue
+  fi
+  if [[ ${status} -ne 0 ]]; then
+    echo "Combined follow-up needs inspection (exit ${status}); latest judge not started." >&2
+    exit "${status}"
+  fi
+done
+
+echo "Combined follow-up extraction is present; validating before handoff."
+./setup/judge validate "${CURRENT}"
+python3 - "${CURRENT}" <<'PY'
+import json
+import subprocess
+import sys
+status = json.loads(subprocess.check_output(["./setup/judge", "status", sys.argv[1]], text=True))
+if status["complete"] != status["total"] or status["repeat"]["complete"] != status["repeat"]["total"]:
+    raise SystemExit("Combined follow-up judgments are not all complete; latest judge not started.")
+PY
+
+echo "Starting the latest memory-responsibility judge."
+exec ./setup/run-memory-v2-judge "${PROJECT_ROOT}/latest_run/memory_responsibility_h100" "${LATEST}"

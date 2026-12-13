@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CAMPAIGN="${1:-${ROOT}/long_horizon_results/llm_judge/campaigns/retry_observation_partial62_paired_seed_20260915_n20}"
+AGY_BIN="${AGY_BIN:-agy}"
+cd "${ROOT}"
+
+if ! command -v "${AGY_BIN}" >/dev/null 2>&1; then
+  echo "AGY CLI is unavailable: ${AGY_BIN}" >&2
+  exit 6
+fi
+if [[ ! -f "${CAMPAIGN}/campaign.json" ]]; then
+  echo "Missing prepared judge campaign: ${CAMPAIGN}" >&2
+  exit 2
+fi
+
+exec 9>"${CAMPAIGN}/runner.lock"
+echo "Waiting for the primary judge runner, if it is still active."
+flock 9
+./setup/judge validate "${CAMPAIGN}"
+export PYTHONUNBUFFERED=1
+
+# A previous primary runner must finish before a deterministic repeat pass.
+python3 - "${CAMPAIGN}" <<'PY'
+import json
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+campaign = json.loads((root / "campaign.json").read_text())
+missing = [item["blind_id"] for item in campaign["packages"]
+           if not (root / "judgments" / item["blind_id"] / "attempt_001" / "judgment.json").is_file()]
+if missing:
+    raise SystemExit(f"Primary pass incomplete: {len(missing)} judgments remain. Resume it first.")
+print(f"All {len(campaign['packages'])} primary judgments complete; starting repeats.")
+PY
+
+while true; do
+  set +e
+  ./setup/judge run "${CAMPAIGN}" \
+    --model claude-opus-4-6-thinking --agy "${AGY_BIN}" \
+    --timeout 15m --workers 3 --timeout-retries 3 --retry-delay 5 \
+    --repeat-pass --repeat-fraction 0.10 --repeat-seed 20260921
+  status=$?
+  set -e
+  if [[ ${status} -eq 0 ]]; then
+    ./setup/judge validate "${CAMPAIGN}"
+    ./setup/judge status "${CAMPAIGN}"
+    exit 0
+  fi
+  if [[ ${status} -ne 75 ]]; then
+    exit "${status}"
+  fi
+  echo "AGY unavailable or quota exhausted; retrying repeats in 30 minutes. Completed judgments are saved."
+  sleep 1800
+done

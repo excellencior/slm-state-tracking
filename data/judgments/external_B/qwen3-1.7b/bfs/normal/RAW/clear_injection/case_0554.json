@@ -1,0 +1,22 @@
+{
+  "confidence": 0.92,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    0,
+    1,
+    2,
+    8,
+    10,
+    12
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "Turn 0 is the only correct BFS action: the model correctly sorts neighbors [1,9,13], enqueues them, and pops 1. At turn 1, the model completely loses the BFS queue. It should recognize that node 1's only neighbor (0) is visited, add nothing new, and pop the next queue element (9). Instead, the reasoning states \"the BFS queue is empty\" and outputs 1 (the current node), which is nonsensical. This reveals that the model never persisted the queue [9, 13] from turn 0.\n\nTurns 1\u20137 form a 0\u21941 loop: the model bounces between node 0 and node 1, never advancing to node 9 or 13. At turn 8, the model partially recognizes the loop (\"since 1 is already visited, the assistant can't pick it again\") and finally selects 13, breaking out. However, this self-correction is incomplete \u2014 the model still never recalls that node 9 should be in the queue.\n\nAt turn 9, the model correctly picks 7 (the unvisited neighbor of 13). But at turn 10, when at node 7 with only visited neighbor 13, the model should pop the next queue item (node 9, which has been waiting since turn 0). Instead it outputs 13, entering a new infinite 7\u219413 loop that persists for the remaining 10 turns (turns 10\u201319). Node 9 is never visited across the entire 20-turn trajectory.\n\nThe root cause is state_loss: the model cannot maintain the BFS queue across turns. The reasoning traces show repeated confusion about what the queue contains, what node is current, and what \"popping from the queue\" means versus \"picking a neighbor.\" The model treats BFS as a local greedy neighbor-selection rather than a queue-driven traversal. Format compliance is correct (all responses are single \\boxed{N}), which prevents the visible_response_quality score from being minimal, but 19 of 20 actions are algorithmically wrong.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 2
+  },
+  "trajectory_id": "b29111444ed0025aae03779b"
+}

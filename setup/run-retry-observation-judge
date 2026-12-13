@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RESULTS_ROOT="${1:-${ROOT}/latest_run/retry_observation_h100}"
+CAMPAIGN_DIR="${2:-${ROOT}/long_horizon_results/llm_judge/campaigns/retry_observation_paired_seed_20260915_n20}"
+cd "${ROOT}"
+
+# Stop before sampling or spending judge quota if the transfer is incomplete.
+if [[ ! -f "${RESULTS_ROOT}/campaign.resolved.json" ]]; then
+  echo "Missing collected results: ${RESULTS_ROOT}" >&2
+  echo "Transfer the completed latest_run/retry_observation_h100 directory from the GPU copy device first." >&2
+  exit 2
+fi
+python3 -m setup.scripts.check_retry_observation "${RESULTS_ROOT}" --require-complete
+python3 -c 'from setup.llm_judge.agy_runner import verify_frozen_contract; verify_frozen_contract()'
+JUDGE_BIN="${AGY_BIN:-agy}"
+if ! command -v "${JUDGE_BIN}" >/dev/null 2>&1; then
+  echo "AGY judge CLI is unavailable: ${JUDGE_BIN}" >&2
+  exit 6
+fi
+PARTIAL_DIR="${ROOT}/long_horizon_results/llm_judge/campaigns/retry_observation_partial_paired_seed_20260915_n20"
+if [[ -f "${PARTIAL_DIR}/campaign.json" ]]; then
+  # Prepare the complete frozen sample before copying any previously judged item.
+  if [[ ! -f "${CAMPAIGN_DIR}/sampling_manifest.json" ]]; then
+    ./setup/judge sample --design retry_observation_v1 --seed 20260915 \
+      --sample-size 20 --reserve-size 20 --results-root "${RESULTS_ROOT}" \
+      --campaign-dir "${CAMPAIGN_DIR}"
+  fi
+  if [[ ! -f "${CAMPAIGN_DIR}/campaign.json" ]]; then
+    ./setup/judge prepare "${CAMPAIGN_DIR}/sampling_manifest.json" \
+      --results-root "${RESULTS_ROOT}" --campaign-dir "${CAMPAIGN_DIR}"
+  fi
+  python3 -m setup.scripts.promote_partial_retry_judgments "${PARTIAL_DIR}" "${CAMPAIGN_DIR}"
+fi
+export JUDGE_DESIGN=retry_observation_v1
+exec "${ROOT}/setup/run-memory-v2-judge" \
+  "${RESULTS_ROOT}" \
+  "${CAMPAIGN_DIR}"

@@ -1,0 +1,23 @@
+{
+  "confidence": 0.95,
+  "dominant_failure": "state_loss",
+  "evidence_turns": [
+    1,
+    4,
+    8,
+    9,
+    14,
+    16,
+    21
+  ],
+  "first_reasoning_failure_turn": 1,
+  "rationale": "The model fundamentally fails to maintain a BFS queue across turns, leading to a cascade of errors throughout the trajectory.\n\n**Turn 1 (first failure):** The model correctly added [11, 18] to the queue at turn 0 and popped 11. At turn 1, the queue should contain [18]. After discovering unvisited neighbors 16 and 22 at node 11, the queue should become [18, 16, 22], and the model should pop 18. Instead, the model forgot 18 entirely, treated the queue as [16, 22], and popped 16. This is the root cause of all subsequent problems.\n\n**Turn 4:** Same pattern \u2014 at node 22, the model adds [4, 6, 9, 10] to an empty queue (forgetting any prior entries) and pops 4. At node 4, it discovers neighbor 8 but forgets 6, 9, 10 were still in the queue, outputting 8 instead of 6. Nodes 6, 9, 10 are never visited for the entire 30-turn trajectory.\n\n**Turns 8\u201313:** When reaching leaf node 2 (adjacent only to visited node 21), the model has no queue to fall back on. It enters a degenerate loop, bouncing between nodes 2 and 21 for six turns. The model's reasoning becomes extremely confused and circular, acknowledging there are no unvisited neighbors but unable to resolve the situation.\n\n**Turn 14:** The model partially recovers by noticing node 7 (adjacent to 21) is unvisited. But it immediately falls into another loop after reaching leaf node 12 (turns 16\u201320), outputting 7 repeatedly for five turns.\n\n**Turns 21\u201329:** The model jumps to node 0, eventually discovers unvisited node 18 at turn 22. After visiting 18 (a leaf), it gets stuck at node 0 for the remaining turns (23\u201329), outputting 0 six times consecutively. Nodes 6, 9, 10, and 19 are never visited.\n\nThe model never maintains a proper BFS queue \u2014 it only considers immediate unvisited neighbors of the current node, effectively performing broken DFS. When it reaches dead-ends, it has no mechanism to backtrack to queued nodes.",
+  "schema_version": "llm_judge",
+  "scores": {
+    "algorithmic_reasoning_action_coherence": 1,
+    "history_feedback_use": 2,
+    "state_tracking_quality": 1,
+    "visible_response_quality": 3
+  },
+  "trajectory_id": "dfb10596ffaa9334b322f123"
+}
