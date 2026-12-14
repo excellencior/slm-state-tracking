@@ -16,7 +16,7 @@ We run four small language models (Qwen3-1.7B, Qwen3.5-2B, Qwen3.5-4B, Gemma-4-E
 
 ## Large data
 
-The full episode logs (`data/raw/`), the judge inputs (`data/judge_inputs/`) and an excluded earlier run (`data/excluded_prior_memory_protocol/`) are on Zenodo: DOI to be added. Download the `.tar` files and unpack them in this folder, for example `tar -xf raw.tar`. Then check everything with:
+The full episode logs (`data/raw/`), the judge inputs (`data/judge_inputs/`) and an excluded earlier run (`data/excluded_prior_memory_protocol/`) are on Zenodo: [10.5281/zenodo.25162033](https://doi.org/10.5281/zenodo.25162033). Download the `.tar` files and unpack them in this folder, for example `tar -xf raw.tar`. Then check everything with:
 
 ```bash
 python3 tools/verify_release.py
